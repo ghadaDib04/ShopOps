@@ -1,0 +1,41 @@
+jenkins:
+  systemMessage: "Jenkins ShopOps - configuré automatiquement (JCasC)"
+  securityRealm:
+    local:
+      allowsSignup: false
+      users:
+        - id: "admin"
+          password: "${JENKINS_ADMIN_PASSWORD}"
+  authorizationStrategy:
+    loggedInUsersCanDoAnything:
+      allowAnonymousRead: false
+
+credentials:
+  system:
+    domainCredentials:
+      - credentials:
+          - usernamePassword:
+              scope: GLOBAL
+              id: "github-token"
+              description: "Token GitHub (lu depuis SSM au démarrage)"
+              username: "ghadaDib04"
+              password: "${GITHUB_TOKEN}"
+
+jobs:
+  - script: |
+      pipelineJob('shopops-ui') {
+        definition {
+          cpsScm {
+            scm {
+              git {
+                remote {
+                  url('https://github.com/ghadaDib04/ShopOps.git')
+                  credentials('github-token')
+                }
+                branches('*/main')
+              }
+            }
+            scriptPath('Jenkinsfile')
+          }
+        }
+      }
