@@ -1,0 +1,54 @@
+pipeline {
+  agent any
+
+  options {
+    timestamps()
+    timeout(time: 40, unit: 'MINUTES')
+  }
+
+  environment {
+    AWS_REGION = 'us-east-1'
+    REPO       = 'retail-ui'
+  }
+
+  stages {
+    stage('Init') {
+      steps {
+        script {
+          def account = sh(script: 'aws sts get-caller-identity --query Account --output text', returnStdout: true).trim()
+          def sha     = sh(script: 'git rev-parse --short HEAD', returnStdout: true).trim()
+          env.REGISTRY = "${account}.dkr.ecr.${AWS_REGION}.amazonaws.com"
+          env.TAG      = "${BUILD_NUMBER}-${sha}"
+          env.IMAGE    = "${env.REGISTRY}/${REPO}:${env.TAG}"
+          echo "Image: ${env.IMAGE}"
+        }
+      }
+    }
+
+    stage('Build') {
+      steps {
+        sh 'docker build -t $IMAGE .'
+      }
+    }
+
+    stage('Trivy scan') {
+      steps {
+        sh 'trivy image --severity CRITICAL --ignore-unfixed --exit-code 1 --no-progress $IMAGE'
+      }
+    }
+
+    stage('Push') {
+      steps {
+        sh 'aws ecr get-login-password --region $AWS_REGION | docker login --username AWS --password-stdin $REGISTRY'
+        sh 'docker push $IMAGE'
+      }
+    }
+  }
+
+  post {
+    always {
+      sh 'docker image prune -f || true'
+      deleteDir()
+    }
+  }
+}
