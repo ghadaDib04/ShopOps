@@ -33,7 +33,7 @@ pipeline {
 
     stage('Trivy scan') {
       steps {
-        sh 'trivy image --severity CRITICAL --ignore-unfixed --exit-code 1 --no-progress $IMAGE'
+        sh 'mkdir -p /var/tmp/trivy-cache && TMPDIR=/var/tmp trivy image --cache-dir /var/tmp/trivy-cache --severity CRITICAL --ignore-unfixed --exit-code 1 --no-progress $IMAGE'
       }
     }
 
