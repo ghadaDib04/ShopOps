@@ -1,4 +1,10 @@
 jenkins:
+  numExecutors: 2
+  nodeMonitors:
+    - tmpSpace:
+        freeSpaceThreshold: "200MiB"
+    - diskSpace:
+        freeSpaceThreshold: "1GiB"
   systemMessage: "Jenkins ShopOps - configuré automatiquement (JCasC)"
   securityRealm:
     local:
@@ -24,6 +30,9 @@ credentials:
 jobs:
   - script: |
       pipelineJob('shopops-ui') {
+        triggers {
+          githubPush()
+        }
         definition {
           cpsScm {
             scm {
@@ -32,7 +41,13 @@ jobs:
                   url('https://github.com/ghadaDib04/ShopOps.git')
                   credentials('github-token')
                 }
-                branches('*/main')
+                branches('**')
+                extensions {
+                  pathRestriction {
+                    includedRegions('')
+                    excludedRegions('docs/.*\n.*\\.md')
+                  }
+                }
               }
             }
             scriptPath('Jenkinsfile')
