@@ -41,7 +41,7 @@ jobs:
                   url('https://github.com/ghadaDib04/ShopOps.git')
                   credentials('github-token')
                 }
-                branches('**')
+                branches('*/main')
                 extensions {
                   pathRestriction {
                     includedRegions('')
