@@ -67,3 +67,10 @@ output "incident_bucket_arn" {
   description = "S3 bucket ARN for incident artifacts"
   value       = module.data.incident_bucket_arn
 }
+output "jenkins_public_ip" {
+  value = module.jenkins.jenkins_public_ip
+}
+
+output "jenkins_url" {
+  value = module.jenkins.jenkins_url
+}

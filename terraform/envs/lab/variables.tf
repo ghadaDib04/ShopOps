@@ -27,3 +27,8 @@ variable "tags" {
   description = "Additional tags merged onto default provider tags"
   default     = {}
 }
+
+variable "admin_cidr" {
+  type        = string
+  description = "Your public IP as a /32, allowed to reach Jenkins"
+}
