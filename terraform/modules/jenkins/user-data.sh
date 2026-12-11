@@ -50,7 +50,7 @@ set -x
 
 # 8. Download the jenkins/ config from the private repo (token given through GIT_ASKPASS, never in a URL)
 # The branch is not merged into main yet: change it to main once the PRs are merged.
-CONFIG_BRANCH="18-s4-m02---jenkins-reproducible-setup-configuration-as-code-plugins"
+CONFIG_BRANCH="20-s4-m04---github-webhook-trigger-and-a-script-to-refresh-it-each-session"
 set +x
 cat > /tmp/askpass.sh << 'ASK'
 #!/bin/sh

@@ -2,6 +2,8 @@ REGION     ?= us-east-1
 TF_DIR     ?= terraform/envs/lab
 LOCK_TABLE ?= shopops-tflock
 CLUSTER    ?= eks-shopops
+ADMIN_CIDR ?= $(shell curl -s https://checkip.amazonaws.com)/32
+export TF_VAR_admin_cidr ?= $(ADMIN_CIDR)
 
 .PHONY: bootstrap init up down
 
@@ -17,7 +19,7 @@ init: ## Initialize Terraform backend dynamically for the current AWS account
 		-backend-config="region=$(REGION)" \
 		-backend-config="dynamodb_table=$(LOCK_TABLE)"
 
-up: init ## Build everything: VPC, EKS, ECR, data, add-ons, StorageClass
+up: init ## Build everything: VPC, EKS, ECR, data, add-ons, StorageClass, Jenkins webhook
 	@aws sts get-caller-identity >/dev/null || { echo "AWS credentials missing/expired"; exit 1; }
 	terraform -chdir=$(TF_DIR) apply -auto-approve
 	aws eks update-kubeconfig --name $(CLUSTER) --region $(REGION)
@@ -25,7 +27,8 @@ up: init ## Build everything: VPC, EKS, ECR, data, add-ons, StorageClass
 	kubectl apply -f k8s/storage/
 	@# later missions: kubectl apply -k k8s/  (retail app, S3-M02)
 	@kubectl get nodes
-	@echo "Cluster ready. End every session with: make down"
+	bash scripts/update_webhook.sh
+	@echo "Cluster and Jenkins webhook ready. End every session with: make down"
 
 down: ## Ordered cleanup + CLI verification (safe to re-run)
 	./scripts/cleanup.sh
