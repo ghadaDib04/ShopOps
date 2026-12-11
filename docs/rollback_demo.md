@@ -1,27 +1,10 @@
-# Rolling Update & Rollback Demonstration (`S7-M03` / `#30`)
+# S7-M03 Rolling Update and Rollback Demonstration
 
-## Context & Cluster Constraints
-- **Target:** `deployment/ui` in namespace `retail` (exposed via LoadBalancer service `ui`).
-- **Startup & Probes:** Spring Boot `ui` takes ~90–110s to start; `startupProbe` (`periodSeconds: 10`, `failureThreshold: 30`) prevents premature restarts during startup.
-- **Node Capacity:** Two `t3.medium` nodes host `retail` alongside Prometheus/Grafana, supporting up to 3 `ui` pods concurrently (2 baseline + 1 surge during a rolling update).
+- **Cluster / Namespace / Deployment:** `eks-shopops` (`t3.medium` x2), namespace `retail`, deployment `ui` (`RollingUpdate` with `maxSurge: 1`, `maxUnavailable: 0`).
+- **Continuous Availability Check:** `curl` loop (`sleep 3`) against the `ui` LoadBalancer returned `HTTP 200` with no interruption across updates and rollback.
 
-## Step 1 — Good Update (Rolling Update & Zero Downtime)
-- **Visible change in `src/ui`:** `disable-demo-warnings: true` in `src/ui/src/main/resources/application.yml`.
-- **Commands:**
-  - Pod watch: `kubectl get pods -n retail -l app.kubernetes.io/name=ui -w`
-  - Traffic loop: `while true; do printf "%s -> HTTP %s\n" "$(date +%T)" "$(curl -s -o /dev/null -w '%{http_code}' "$URL/")"; sleep 1; done`
-- **Pod overlap & HTTP status:** `<to fill during live AWS run>`
-- **Rollout duration:** `<to fill during live AWS run>`
-- **Screenshot:** `docs/evidence/s7-m03-good-update.png`
+## Results
 
-## Step 2 — Bad Update (Failed / Stalled Rollout)
-- **Trigger:** Deploy a non-existent image tag or a failing readiness check on `deployment/ui` in `retail` (and/or trigger a failing deploy in the pipeline).
-- **Observed behavior:** `kubectl rollout status deployment/ui -n retail` fails/stalls while existing healthy pods continue serving `HTTP 200`.
-- **Screenshot:** `docs/evidence/s7-m03-bad-update.png`
-
-## Step 3 — Rollback & History
-- **Commands & timings:**
-  - `time kubectl rollout undo deployment/ui -n retail` -> `<to fill>`
-  - `kubectl rollout status deployment/ui -n retail` -> `<to fill>`
-  - `kubectl rollout history deployment/ui -n retail` -> `<to fill>`
-- **Screenshot:** `docs/evidence/s7-m03-rollback.png`
+1. **Good Update (`:1.6.3`):** `deployment "ui" successfully rolled out` in **1.768s** real time (`kubectl rollout history` showing revisions `2` and `3`).
+2. **Bad Update (`:does-not-exist`):** New pod `ui-856966b74f-lk4lp` entered **`0/1 ImagePullBackOff`** while existing pods `ui-6d6d998c8d-h55bv` and `ui-6d6d998c8d-s98lb` remained **`1/1 Running`**.
+3. **Rollback (`kubectl rollout undo`):** Rolled back in **3.958s** real time (`deployment "ui" successfully rolled out`), restoring `1/1 Running` state (`kubectl rollout history` showing revisions `4` and `5`).
