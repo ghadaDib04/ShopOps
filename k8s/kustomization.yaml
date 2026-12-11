@@ -1,7 +1,8 @@
 namespace: retail
 resources:
-  - namespace.yaml
-  - base/upstream-kubernetes.yaml
+- namespace.yaml
+- rbac-jenkins.yaml
+- base/upstream-kubernetes.yaml
 patches:
-  - path: patches/probes-resources.yaml
-  - path: patches/cart-dynamodb.yaml
+- path: patches/probes-resources.yaml
+- path: patches/cart-dynamodb.yaml

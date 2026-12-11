@@ -43,6 +43,18 @@ pipeline {
         sh 'docker push $IMAGE'
       }
     }
+
+    stage('Deploy') {
+      steps {
+        withCredentials([file(credentialsId: 'eks-kubeconfig', variable: 'KUBECONFIG')]) {
+          sh '''
+            kubectl auth can-i patch deployments -n retail
+            kubectl set image deployment/ui ui=$IMAGE -n retail
+            kubectl rollout status deployment/ui -n retail --timeout=180s
+          '''
+        }
+      }
+    }
   }
 
   post {
@@ -52,4 +64,3 @@ pipeline {
     }
   }
 }
-// demo webhook

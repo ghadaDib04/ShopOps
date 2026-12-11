@@ -26,6 +26,12 @@ credentials:
               description: "Token GitHub (lu depuis SSM au démarrage)"
               username: "ghadaDib04"
               password: "${GITHUB_TOKEN}"
+          - file:
+              scope: GLOBAL
+              id: "eks-kubeconfig"
+              description: "Kubeconfig RBAC jenkins-deployer (namespace retail)"
+              fileName: "kubeconfig"
+              secretBytes: "${EKS_KUBECONFIG_B64}"
 
 jobs:
   - script: |
