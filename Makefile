@@ -2,6 +2,8 @@ REGION     ?= us-east-1
 TF_DIR     ?= terraform/envs/lab
 LOCK_TABLE ?= shopops-tflock
 CLUSTER    ?= eks-shopops
+ADMIN_CIDR ?= $(shell curl -s https://checkip.amazonaws.com)/32
+export TF_VAR_admin_cidr ?= $(ADMIN_CIDR)
 
 # Automatically detect current public IP for Terraform var.admin_cidr if not already exported
 export TF_VAR_admin_cidr ?= $(shell curl -s --max-time 5 ifconfig.me)/32
@@ -20,12 +22,17 @@ init: ## Initialize Terraform backend dynamically for the current AWS account
 		-backend-config="region=$(REGION)" \
 		-backend-config="dynamodb_table=$(LOCK_TABLE)"
 
-up: init ## Build infrastructure: VPC, EKS, ECR, DynamoDB, Jenkins, add-ons, StorageClass
+up: init ## Build everything: VPC, EKS, ECR, data, add-ons, StorageClass, Retail app, Jenkins RBAC & webhook
 	@aws sts get-caller-identity >/dev/null || { echo "AWS credentials missing/expired"; exit 1; }
 	terraform -chdir=$(TF_DIR) apply -auto-approve
 	aws eks update-kubeconfig --name $(CLUSTER) --region $(REGION)
 	kubectl wait --for=condition=Ready nodes --all --timeout=300s
 	kubectl apply -f k8s/storage/
+	kubectl apply -k k8s/
+	@kubectl get nodes
+	bash scripts/setup_jenkins_kubeconfig.sh
+	bash scripts/update_webhook.sh
+	@echo "Cluster, Retail app, and Jenkins ready. End every session with: make down"
 	@kubectl get nodes
 	@echo "Infrastructure ready. Next: deploy the retail app (kubectl apply -k k8s/) and monitoring stack."
 	@echo "End every session with: make down"
