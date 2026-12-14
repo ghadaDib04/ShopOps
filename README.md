@@ -1,207 +1,221 @@
+# ShopOps — Cloud-Native Retail Store on Amazon EKS
 
-  <strong>
-  <h2>AWS Containers Retail Sample</h2>
-  </strong>
-</div>
+End-to-end DevOps, Cloud Infrastructure, and Site Reliability Engineering (SRE) implementation of the AWS Containers Retail Store application on Amazon EKS (`us-east-1`). Built with Terraform Infrastructure-as-Code, Kustomize Kubernetes manifests, Jenkins CI/CD, Prometheus/Grafana observability, Horizontal Pod Autoscaling (HPA), `k6` load testing, and automated FinOps teardown[cite: 1, 2].
 
-This is a sample application designed to illustrate various concepts related to containers on AWS. It presents a sample retail store application including a product catalog, shopping cart and checkout.
+---
 
-It provides:
+## 1. Project Goal
 
-- A demo store-front application with themes, pages to show container and application topology information, generative AI chat bot and utility functions for experimentation and demos.
-- An optional distributed component architecture using various languages and frameworks
-- A variety of different persistence backends for the various components like MariaDB (or MySQL), DynamoDB and Redis
-- The ability to run in different container orchestration technologies like Docker Compose, Kubernetes etc.
-- Pre-built container images for both x86-64 and ARM64 CPU architectures
-- All components instrumented for Prometheus metrics and OpenTelemetry OTLP tracing
-- Support for Istio on Kubernetes
-- Load generator which exercises all of the infrastructure
+Deliver a reproducible, production-patterned microservices platform on AWS Learner Lab infrastructure that demonstrates:
+- **Automated Infrastructure Provisioning & Teardown:** One-command cluster creation (`make up`) and zero-leftover FinOps cleanup (`make down`) using Terraform with remote S3 + DynamoDB state locking[cite: 1, 2].
+- **Safe Delivery & Rollbacks:** Automated container builds and zero-downtime rolling deployments with verified rollback recovery[cite: 2].
+- **Full-Stack Observability & Resilience:** Real-time metrics, custom Prometheus alerting rules, HPA autoscaling under `k6` load, JVM probe hardening, and blameless incident analysis[cite: 2].
 
-See the [features documentation](./docs/features.md) for more information.
+---
 
-**This project is intended for educational purposes only and not for production use**
+## 2. Architecture Diagram
 
-![Screenshot](/docs/images/screenshot.png)
-
-## Application Architecture
-
-The application has been deliberately over-engineered to generate multiple de-coupled components. These components generally have different infrastructure dependencies, and may support multiple "backends" (example: Carts service supports MongoDB or DynamoDB).
-
-![Architecture](/docs/images/architecture.png)
-
-| Component                  | Language | Container Image                                                             | Helm Chart                                                                        | Description                             |
-| -------------------------- | -------- | --------------------------------------------------------------------------- | --------------------------------------------------------------------------------- | --------------------------------------- |
-| [UI](./src/ui/)            | Java     | [Link](https://gallery.ecr.aws/aws-containers/retail-store-sample-ui)       | [Link](https://gallery.ecr.aws/aws-containers/retail-store-sample-ui-chart)       | Store user interface                    |
-| [Catalog](./src/catalog/)  | Go       | [Link](https://gallery.ecr.aws/aws-containers/retail-store-sample-catalog)  | [Link](https://gallery.ecr.aws/aws-containers/retail-store-sample-catalog-chart)  | Product catalog API                     |
-| [Cart](./src/cart/)        | Java     | [Link](https://gallery.ecr.aws/aws-containers/retail-store-sample-cart)     | [Link](https://gallery.ecr.aws/aws-containers/retail-store-sample-cart-chart)     | User shopping carts API                 |
-| [Orders](./src/orders)     | Java     | [Link](https://gallery.ecr.aws/aws-containers/retail-store-sample-orders)   | [Link](https://gallery.ecr.aws/aws-containers/retail-store-sample-orders-chart)   | User orders API                         |
-| [Checkout](./src/checkout) | Node     | [Link](https://gallery.ecr.aws/aws-containers/retail-store-sample-checkout) | [Link](https://gallery.ecr.aws/aws-containers/retail-store-sample-checkout-chart) | API to orchestrate the checkout process |
-
-## Quickstart
-
-The following sections provide quickstart instructions for various platforms.
-
-### Docker
-
-This deployment method will run the application as a single container on your local machine using `docker`.
-
-Pre-requisites:
-
-- Docker installed locally
-
-Run the container:
-
-```
-docker run -it --rm -p 8888:8080 public.ecr.aws/aws-containers/retail-store-sample-ui:1.0.0
+```text
+                        ┌─────────────────────────────────────────┐
+                        │           Developer / Git Repo          │
+                        └────────────────────┬────────────────────┘
+                                             │ git push
+                                             ▼
+┌───────────────────┐   builds/pushes   ┌─────────┐   deploys    ┌────────────────────────────────────────┐
+│   Amazon ECR      │◄──────────────────┤ Jenkins │─────────────►│           Amazon EKS (eks-shopops)     │
+│ (5 service repos) │                   │  (EC2)  │              │         2 × t3.medium Worker Nodes     │
+└─────────┬─────────┘                   └─────────┘              │                                        │
+          │ pulls images                                         │  ┌──────────────────────────────────┐  │
+          └─────────────────────────────────────────────────────►│  │        Namespace: retail          │  │
+                                                                 │  │                                  │  │
+  Users ──► AWS LoadBalancer ───────────────────────────────────►│  │  ui (HPA 2–5 pods, startupProbe) │  │
+                                                                 │  │   ├──► catalog  ──► MySQL (EBS)  │  │
+                                                                 │  │   ├──► cart     ──► DynamoDB     │  │
+                                                                 │  │   ├──► orders   ──► Postgres/MQ  │  │
+                                                                 │  │   └──► checkout ──► Redis        │  │
+                                                                 │  └──────────────────────────────────┘  │
+                                                                 │                                        │
+                                                                 │  ┌──────────────────────────────────┐  │
+                                                                 │  │      Namespace: monitoring       │  │
+                                                                 │  │  Prometheus + Grafana + Alerts   │  │
+                                                                 │  └──────────────────────────────────┘  │
+                                                                 └────────────────────────────────────────┘
 ```
 
-Open the frontend in a browser window:
+### Microservices Overview
 
-```
-http://localhost:8888
-```
+| Service | Language | Persistence / Dependencies | Role |
+| :--- | :--- | :--- | :--- |
+| [`ui`](./src/ui/) | Java (Spring Boot) | Connects to downstream APIs | Storefront web UI & topology viewer (public LoadBalancer)[cite: 2] |
+| [`catalog`](./src/catalog/) | Go | MySQL (`catalog-mysql`) | Product catalog & inventory API[cite: 2] |
+| [`cart`](./src/cart/) | Java | Amazon DynamoDB | User shopping cart API[cite: 2] |
+| [`orders`](./src/orders/) | Java | PostgreSQL + RabbitMQ | Order creation & async messaging[cite: 2] |
+| [`checkout`](./src/checkout/) | Node.js | Redis (`checkout-redis`) | Checkout orchestration API[cite: 2] |
 
-To stop the container in `docker` use Ctrl+C.
+---
 
-### Docker Compose
+## 3. Prerequisites
 
-This deployment method will run the application on your local machine using `docker-compose`.
+Install and configure the following tools locally before running the quickstart:
 
-Pre-requisites:
+- **AWS CLI v2** configured with active AWS Learner Lab credentials (`~/.aws/credentials`)[cite: 2]
+- **Terraform** (`>= 1.5`)
+- **kubectl** & **Helm** (`>= 3.12`)
+- **Docker** (for building container images and running `k6` load tests)
+- **curl** & **jq**
 
-- Docker installed locally
+---
 
-Download the latest Docker Compose file and use `docker compose` to run the application containers:
+## 4. Quick Start (`make bootstrap` / `make up` / `make down`)
 
-```
-wget https://github.com/aws-containers/retail-store-sample-app/releases/latest/download/docker-compose.yaml
+### Step 1 — One-Time Account Bootstrap (New AWS Account Only)
+Creates the remote Terraform state S3 bucket (`shopops-tfstate-<ACCOUNT_ID>`) and DynamoDB lock table (`shopops-tflock`):
 
-DB_PASSWORD='<some password>' docker compose --file docker-compose.yaml up
-```
-
-Open the frontend in a browser window:
-
-```
-http://localhost:8888
-```
-
-To stop the containers in `docker compose` use Ctrl+C. To delete all the containers and related resources run:
-
-```
-docker compose -f docker-compose.yaml down
+```bash
+make bootstrap
 ```
 
-### Kubernetes
+### Step 2 — Provision Infrastructure (`make up`)
+Refresh `~/.aws/credentials` from your AWS Learner Lab session, then run `make up` to provision the VPC, EKS cluster (`eks-shopops`), ECR repositories, DynamoDB tables, Jenkins EC2 host, `kubeconfig`, and EBS `StorageClass`:
 
-This deployment method will run the application in an existing Kubernetes cluster.
-
-Pre-requisites:
-
-- Kubernetes cluster
-- `kubectl` installed locally
-
-Use `kubectl` to run the application:
-
-```
-kubectl apply -f https://github.com/aws-containers/retail-store-sample-app/releases/latest/download/kubernetes.yaml
-kubectl wait --for=condition=available deployments --all
-```
-
-Get the URL for the frontend load balancer like so:
-
-```
-kubectl get svc ui
-```
-
-To remove the application use `kubectl` again:
-
-```
-kubectl delete -f https://github.com/aws-containers/retail-store-sample-app/releases/latest/download/kubernetes.yaml
-```
-
-### Terraform
-
-The following options are available to deploy the application using Terraform:
-
-| Name                                             | Description                                                                                                     |
-| ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------- |
-| [Amazon EKS](./terraform/eks/default/)           | Deploys the application to Amazon EKS using other AWS services for dependencies, such as RDS, DynamoDB etc.     |
-| [Amazon EKS (Minimal)](./terraform/eks/minimal/) | Deploys the application to Amazon EKS using in-cluster dependencies instead of RDS, DynamoDB etc.               |
-| [Amazon ECS](./terraform/ecs/default/)           | Deploys the application to Amazon ECS using other AWS services for dependencies, such as RDS, DynamoDB etc.     |
-| [AWS App Runner](./terraform/apprunner/)         | Deploys the application to AWS App Runner using other AWS services for dependencies, such as RDS, DynamoDB etc. |
-
-## Security
-
-See [CONTRIBUTING](CONTRIBUTING.md#security-issue-notifications) for more information.
-
-## License
-
-This project is licensed under the MIT-0 License.
-
-This package depends on and may incorporate or retrieve a number of third-party
-software packages (such as open source packages) at install-time or build-time
-or run-time ("External Dependencies"). The External Dependencies are subject to
-license terms that you must accept in order to use this package. If you do not
-accept all of the applicable license terms, you should not use this package. We
-recommend that you consult your company’s open source approval policy before
-proceeding.
-
-Provided below is a list of External Dependencies and the applicable license
-identification as indicated by the documentation associated with the External
-Dependencies as of Amazon's most recent review.
-
-THIS INFORMATION IS PROVIDED FOR CONVENIENCE ONLY. AMAZON DOES NOT PROMISE THAT
-THE LIST OR THE APPLICABLE TERMS AND CONDITIONS ARE COMPLETE, ACCURATE, OR
-UP-TO-DATE, AND AMAZON WILL HAVE NO LIABILITY FOR ANY INACCURACIES. YOU SHOULD
-CONSULT THE DOWNLOAD SITES FOR THE EXTERNAL DEPENDENCIES FOR THE MOST COMPLETE
-AND UP-TO-DATE LICENSING INFORMATION.
-
-YOUR USE OF THE EXTERNAL DEPENDENCIES IS AT YOUR SOLE RISK. IN NO EVENT WILL
-AMAZON BE LIABLE FOR ANY DAMAGES, INCLUDING WITHOUT LIMITATION ANY DIRECT,
-INDIRECT, CONSEQUENTIAL, SPECIAL, INCIDENTAL, OR PUNITIVE DAMAGES (INCLUDING
-FOR ANY LOSS OF GOODWILL, BUSINESS INTERRUPTION, LOST PROFITS OR DATA, OR
-COMPUTER FAILURE OR MALFUNCTION) ARISING FROM OR RELATING TO THE EXTERNAL
-DEPENDENCIES, HOWEVER CAUSED AND REGARDLESS OF THE THEORY OF LIABILITY, EVEN
-IF AMAZON HAS BEEN ADVISED OF THE POSSIBILITY OF SUCH DAMAGES. THESE LIMITATIONS
-AND DISCLAIMERS APPLY EXCEPT TO THE EXTENT PROHIBITED BY APPLICABLE LAW.
-
-MariaDB Community License - [LICENSE](https://mariadb.com/kb/en/mariadb-licenses/)
-MySQL Community Edition - [LICENSE](https://github.com/mysql/mysql-server/blob/8.0/LICENSE)
-
-## Everyday Lab Workflow (`make up` / `make down`)
-
-1. **One-time per AWS Learner Lab account:**
-   
-   make bootstrap
-1. **One-time per AWS Learner Lab account:**
-  
-   make bootstrap
-2.Start of every 4-hour session (after refreshing ~/.aws/credentials):
+```bash
+export TF_VAR_admin_cidr="$(curl -s ifconfig.me)/32"
 make up
-3. End of every session (at least 15 minutes before the lab timer expires):
-make down
-Warning: Always use make down instead of terraform destroy directly so Kubernetes LoadBalancer services and PVCs are deleted before the VPC is torn down.
-
-
-
-## Observability Stack (S5-M01)
-
-Chart `prometheus-community/kube-prometheus-stack`, pinned to `94.6.0`.
-
-```bash
-helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
-helm repo update
-read -rsp "Grafana password: " GRAFANA_PASSWORD; echo
-helm upgrade --install monitoring prometheus-community/kube-prometheus-stack \
-  --version 94.6.0 -n monitoring --create-namespace \
-  -f helm-values/kube-prometheus-stack.yaml \
-  --set grafana.adminPassword="$GRAFANA_PASSWORD"
 ```
 
-
-Local access (one terminal each):
+### Step 3 — Deploy the Retail Application (`make app`)
+*(If rebuilding in an empty account, ensure service images are pushed to your ECR repositories first via Jenkins or local Docker build/push.)*
 
 ```bash
+make app
+kubectl get pods -n retail
+```
+
+Retrieve the live Storefront URL:
+
+```bash
+export URL="http://$(kubectl get svc ui -n retail -o jsonpath='{.status.loadBalancer.ingress[0].hostname}')"
+echo "Storefront URL: $URL"
+```
+
+### Step 4 — Deploy Monitoring & Alerting (`make monitoring`)
+
+```bash
+read -rsp "Grafana admin password: " GRAFANA_PASSWORD; echo
+export GRAFANA_PASSWORD
+make monitoring
+```
+
+### Step 5 — End-of-Session Teardown (`make down`)
+
+```bash
+make down
+```
+
+---
+
+## 5. CI/CD Usage (Jenkins)
+
+> *Teammate B — please verify/expand this section once S7-M03 merges.*
+
+- **Jenkins Server:** Provisioned via Terraform (`terraform/envs/lab`, `module "jenkins"`), restricted to `var.admin_cidr` (`/32` public IP).
+- **Pipeline Workflow:**
+  1. Pushing changes under `src/` triggers the Jenkins pipeline (`Jenkinsfile`), which builds updated Docker images, pushes them to Amazon ECR, and rolls out updates to the `retail` namespace (`kubectl rollout status deployment/ui -n retail`).
+  2. **Rollback Protection:** If a faulty image tag or failing readiness probe is deployed, `kubectl rollout status` fails the pipeline while existing healthy pods continue serving traffic.
+  3. **Manual Rollback:**
+     ```bash
+     kubectl rollout undo deployment/ui -n retail
+     kubectl rollout history deployment/ui -n retail
+     ```
+- Full rolling update & rollback walkthrough: [`docs/rollback_demo.md`](./docs/rollback_demo.md).
+
+---
+
+## 6. Monitoring & Dashboards Access
+
+Observability is powered by `prometheus-community/kube-prometheus-stack` (`v94.6.0`) in the `monitoring` namespace (`helm-values/kube-prometheus-stack.yaml`) along with custom Prometheus alerting rules (`CrashLoopBackOff` / pod restart alerts)[cite: 2].
+
+Open local port-forwards in separate terminals:
+
+```bash
+# Grafana UI -> http://localhost:3000 (user: admin, password: $GRAFANA_PASSWORD)
 kubectl port-forward -n monitoring svc/monitoring-grafana 3000:80
+
+# Prometheus UI -> http://localhost:9090
 kubectl port-forward -n monitoring svc/monitoring-kube-prometheus-prometheus 9090:9090
 ```
+
+- **Key Grafana Dashboard:** `Kubernetes / Compute Resources / Workload` → select `namespace: retail` and `workload: ui` to inspect live CPU, memory, and network usage across scaled pods.
+
+---
+
+## 7. Repository Layout
+
+```text
+ShopOps/
+├── Makefile                        # Automation targets: bootstrap, init, up, app, monitoring, down[cite: 1]
+├── README.md                       # Project documentation & quickstart guide
+├── terraform/
+│   └── envs/lab/                   # Terraform root module (VPC, EKS, ECR, DynamoDB, Jenkins)[cite: 1]
+├── k8s/
+│   ├── kustomization.yaml          # Kustomize entrypoint for retail namespace & patches
+│   ├── storage/                    # EBS StorageClass manifest[cite: 1]
+│   ├── patches/
+│   │   └── ui-probes.yaml          # startupProbe + 5s timeout hardening for Spring Boot UI
+│   └── monitoring/                 # Custom PrometheusRule alert definitions
+├── helm-values/
+│   └── kube-prometheus-stack.yaml  # Right-sized values for Prometheus, Grafana & Alertmanager[cite: 2]
+├── scripts/
+│   ├── bootstrap_state.sh          # Creates S3 tfstate bucket & DynamoDB lock table[cite: 1]
+│   ├── cleanup.sh                  # Ordered AWS/K8s teardown + CLI verification[cite: 1]
+│   └── loadtest.js                 # Staged k6 load test (up to 80 VUs over 8m)
+├── src/                            # Application microservices (ui, catalog, cart, orders, checkout)[cite: 2]
+└── docs/
+    ├── postmortem.md               # Blameless post-mortem (S7-M04)
+    ├── rollback_demo.md            # Rolling update & rollback validation (S7-M03)
+    ├── implementation/             # Sprint plans and milestone specifications
+    └── evidence/                   # Load test logs, HPA outputs, Grafana screenshots & cleanup proofs
+```
+
+---
+
+## 8. FinOps Rules (AWS Learner Lab Credit Protection)
+
+AWS Learner Lab accounts operate on a strict fixed credit cap. Every team member must follow these rules:
+
+1. **Always run `make down` at least 15 minutes before your 4-hour lab session expires.**
+2. **Never run `terraform destroy` directly** without `make down` (`scripts/cleanup.sh`), because Kubernetes `LoadBalancer` services and EBS `PersistentVolumeClaims` must be deleted first or they will orphan AWS resources and block VPC deletion[cite: 2].
+3. **Verify zero billable leftovers:** Confirm that `make down` prints `OK` for EKS clusters, EC2 instances, ELB/ELBv2 load balancers, NAT gateways, EBS volumes, ECR repositories, and application DynamoDB tables.
+4. **Intentional exceptions:** Only `shopops-tfstate-<ACCOUNT_ID>` (S3) and `shopops-tflock` (DynamoDB) remain between sessions (costing cents) and should only be deleted at the very end of the course.
+
+---
+
+## 9. Known Limitations & Mitigations
+
+| Limitation / Risk | Impact | Mitigation |
+| :--- | :--- | :--- |
+| **2-Node Capacity Ceiling (`2 × t3.medium`)** | Hosting both `retail` microservices and `kube-prometheus-stack` leaves allocatable CPU/RAM for at most **3 concurrent `ui` pods**; HPA replicas 4–5 remain `Pending` at peak load. | Keeps AWS credit burn low while proving HPA scale-out (`2 → 5`) and safe rolling updates (`maxSurge: 1`). |
+| **Slow Spring Boot Cold-Start (~90–110s under load)** | Default Kubernetes liveness probes killed initializing pods under CPU contention during load testing. | Resolved via `startupProbe` (`30 × 10s` window) and `5s` probe timeouts in `k8s/patches/ui-probes.yaml`. |
+| **AWS Learner Lab 4-Hour Session Limit** | IAM session tokens expire every 4 hours and stop active EC2 nodes if not torn down cleanly. | Enforce `make down` before timer expiry and refresh `~/.aws/credentials` at session start[cite: 2]. |
+| **Ephemeral ECR Images Across Teardowns** | `make down` deletes ECR repositories to avoid storage charges, requiring images to be rebuilt/pushed after a fresh `make up`. | Automated via the Jenkins pipeline build stage. |
+
+---
+
+## 10. Evidence, Dashboards & Post-Mortem Links
+
+- **Blameless Incident Post-Mortem (`S7-M04`):** [`docs/postmortem.md`](./docs/postmortem.md)
+- **Rolling Update & Rollback Demo (`S7-M03`):** [`docs/rollback_demo.md`](./docs/rollback_demo.md)
+- **Load Testing & HPA Autoscaling Evidence (`S7-M02`):**
+  - Baseline & Verification `k6` Logs: [`docs/evidence/s7-m02-loadtest.txt`](./docs/evidence/s7-m02-loadtest.txt), [`docs/evidence/s7-m02-loadtest-run2.txt`](./docs/evidence/s7-m02-loadtest-run2.txt)
+  - HPA Scale-Out Logs: [`docs/evidence/s7-m02-hpa.txt`](./docs/evidence/s7-m02-hpa.txt), [`docs/evidence/s7-m02-hpa-run2.txt`](./docs/evidence/s7-m02-hpa-run2.txt)
+  - Pod & Grafana CPU Screenshots: [`docs/evidence/s7-m02-replicas.png`](./docs/evidence/s7-m02-replicas.png), [`docs/evidence/s7-m02-grafana-cpu.png`](./docs/evidence/s7-m02-grafana-cpu.png)
+- **CLI-Verified FinOps Cleanup (`S7-M05`):** [`docs/evidence/cleanup-ghada.txt`](./docs/evidence/cleanup-ghada.txt)
+
+---
+
+## 11. Team
+
+| Member | Primary Layers Owned |
+| :--- | :--- |
+| **Ghada** | Observability (`kube-prometheus-stack`, Grafana, alerts), HPA & `k6` load testing, `ui` probe hardening, blameless post-mortem, FinOps cleanup verification, README & Makefile , Terraform AWS infrastructure (`VPC`, `EKS`, `ECR`, `DynamoDB`), Kubernetes base manifests & storage |
+| **Sara** | Jenkins CI/CD pipeline, rolling update & rollback demo (`S7-M03`), service container builds |

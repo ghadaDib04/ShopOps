@@ -1,0 +1,39 @@
+=== CLEANUP VERIFICATION (Fri Dec 11 06:05:48 PM UTC 2026) ===
+Caller Identity:
+730335514619
+
+1. EKS Clusters (expected: []):
+{
+    "clusters": []
+}
+
+2. Running/Pending EC2 Instances (expected: []):
+[]
+
+3. Load Balancers - ELBv2 (expected: []):
+[]
+
+4. Classic Load Balancers - ELB (expected: []):
+[]
+
+5. NAT Gateways - non-deleted (expected: []):
+[]
+
+6. Unattached EBS Volumes (expected: []):
+[]
+
+7. Elastic IPs (expected: []):
+[]
+
+8. ECR Repositories (expected: [] or project repos check):
+[]
+
+9. S3 Buckets (expected: ONLY Terraform state bucket remains):
+2026-12-08 23:47:31 shopops-tfstate-730335514619
+
+10. DynamoDB Tables (expected: ONLY Terraform lock table remains):
+{
+    "TableNames": [
+        "shopops-tflock"
+    ]
+}
